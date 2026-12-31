@@ -411,6 +411,8 @@ CanvasAction = GeneratedUIComponent | GeneratedImage | GeneratedSVG
 
 ```python
 # backend/app/api/ai_generate.py
+import json
+
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -442,8 +444,10 @@ async def generate(
             user_message=request.content,
         ):
             if event["type"] == "text_chunk":
-                # Текстова відповідь AI (streaming в чат)
-                yield f"event: text\ndata: {event['content']}\n\n"
+                # Текстова відповідь AI (streaming в чат).
+                # JSON екранує переноси рядків, які інакше розірвали б SSE-подію
+                data = json.dumps(event["content"], ensure_ascii=False)
+                yield f"event: text\ndata: {data}\n\n"
 
             elif event["type"] == "canvas_action":
                 # Новий елемент для canvas (JSON)
@@ -784,6 +788,7 @@ export function useAIChat(chatSessionId: string) {
       const reader = response.body!.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
+      let currentEvent = ''  // Зберігається між рядками та чанками
 
       while (true) {
         const { done, value } = await reader.read()
@@ -795,17 +800,17 @@ export function useAIChat(chatSessionId: string) {
 
         for (const line of lines) {
           if (line.startsWith('event: ')) {
-            const eventType = line.slice(7)
+            currentEvent = line.slice(7)
             continue
           }
           if (line.startsWith('data: ')) {
             const data = line.slice(6)
-            const currentEvent = eventType
 
             if (currentEvent === 'text') {
               // Streaming текст у чат
-              setStreamingText(prev => prev + data)
-              updateLastAssistantMessage(prev => prev + data)
+              const chunk: string = JSON.parse(data)
+              setStreamingText(prev => prev + chunk)
+              updateLastAssistantMessage(prev => prev + chunk)
             }
 
             if (currentEvent === 'canvas_action') {
@@ -1826,7 +1831,7 @@ GET    /api/v1/chats/:id/messages          → List<Message>
 POST   /api/v1/ai/generate/:chatId         → SSE Stream
   Body: { "content": "string" }
   Events:
-    - event: text,          data: "chunk of text"
+    - event: text,          data: "chunk of text" (JSON string)
     - event: canvas_action, data: { GeneratedUIComponent | GeneratedImage | GeneratedSVG }
     - event: status,        data: "Generating image..."
     - event: done,          data: {}
