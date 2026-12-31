@@ -1354,6 +1354,8 @@ class DesignRAG:
 
 ```python
 # backend/app/ai/agents/critic_agent.py
+import re
+
 
 class CriticAgent:
     """Uses a Vision-Language Model to verify generated UI quality."""
@@ -1380,8 +1382,9 @@ class CriticAgent:
                 {
                     "role": "system",
                     "content": """You are a UI design critic. Analyze the screenshot
-                    and compare it to the original request. Rate from 1-10 and suggest
-                    specific improvements using Tailwind CSS classes."""
+                    and compare it to the original request. Start with a line "Score: N",
+                    where N is from 1 to 10, then suggest specific improvements
+                    using Tailwind CSS classes."""
                 },
                 {
                     "role": "user",
@@ -1398,9 +1401,13 @@ class CriticAgent:
             ]
         )
 
+        match = re.search(r"Score:\s*(\d+)", response)
+        score = int(match.group(1)) if match else None
+
         return {
             "feedback": response,
-            "needs_revision": "1" in response or "2" in response or "3" in response,
+            "score": score,
+            "needs_revision": score is not None and score <= 3,
         }
 
     async def _render_to_screenshot(self, html: str) -> str:
