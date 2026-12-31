@@ -324,10 +324,13 @@ app.include_router(canvas_ws_router)
 
 ```python
 # backend/app/config.py
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # extra="ignore": у .env є також ключі провайдерів (GROQ_API_KEY тощо)
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
     # Database
     DATABASE_URL: str
     REDIS_URL: str = "redis://localhost:6379"
@@ -343,9 +346,7 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "qwen2.5-coder:7b"
     IMAGE_GEN_PROVIDER: str = "fal"  # "fal" | "comfyui" | "local"
     IMAGE_GEN_API_KEY: str = ""
-
-    class Config:
-        env_file = ".env"
+    COMFYUI_URL: str = "http://localhost:8188"
 
 
 settings = Settings()
@@ -1442,13 +1443,15 @@ class LLMProvider:
         self.model = settings.LLM_MODEL
 
         # Configure based on provider
-        if "ollama" in settings.LLM_BASE_URL:
+        base_url = settings.LLM_BASE_URL.rstrip("/")
+
+        if "ollama" in base_url or base_url.endswith(":11434"):
             # Ollama: ollama/qwen2.5-coder:7b
             self.model = f"ollama/{settings.LLM_MODEL}"
             litellm.api_base = settings.LLM_BASE_URL
 
-        elif "vllm" in settings.LLM_BASE_URL or ":8000" in settings.LLM_BASE_URL:
-            # vLLM: openai/Qwen/Qwen2.5-Coder-32B-Instruct
+        elif base_url.endswith("/v1"):
+            # vLLM (OpenAI-compatible API): openai/Qwen/Qwen2.5-Coder-32B-Instruct
             self.model = f"openai/{settings.LLM_MODEL}"
             litellm.api_base = settings.LLM_BASE_URL
 
